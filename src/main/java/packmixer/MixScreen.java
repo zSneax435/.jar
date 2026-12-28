@@ -5,24 +5,33 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import org.joml.Matrix3x2f;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 public class MixScreen extends Screen {
     private static final Map<String, String> mix = new LinkedHashMap<>();
-    private final Map<String, Preview> previews = new LinkedHashMap<>(); // Pack -> Vorschaubild
-    private final List<Tile> tiles = new ArrayList<>();
-    private List<String> packs;
-    private String category = "Crystal", search = "", status = "";
-    private int page;
+    private static final int PINK = 0xFFFF9EC4, BG = 0xF0241620, CARD = 0xFF332230,
+            DARK = 0xFF120A10, WHITE = 0xFFFFFFFF, GRAY = 0xFFA8909E;
+    private static final String CRYSTAL = "entity/end_crystal/end_crystal.png";
 
-    private record Preview(Identifier id, int width, int height) {}
-    private record Tile(Preview preview, int x, int y) {}
+    private record Tex(Identifier id, int w, int h) {}
+    private record Hit(int x, int y, int w, int h, Runnable action) {}
+    private record Face(float depth, Matrix3x2f matrix, Tex tex, int u, int v, int size, int tw, int th, int color) {}
+
+    private final Map<String, Map<String, Map<String, Tex>>> cache = new HashMap<>();
+    private final List<Hit> hits = new ArrayList<>();
+    private final List<Face> faces = new ArrayList<>();
+    private String category = "Crystal", status = "", hovered;
+    private EditBox search;
+    private int scroll, maxScroll, textureCount;
 
     public MixScreen() {
         super(Component.literal("Pack Mixer"));
@@ -31,90 +40,254 @@ public class MixScreen extends Screen {
 
     @Override
     protected void init() {
-        if (packs == null) scan();
-        tiles.clear();
-        int y = 30;
-        for (String c : Packs.CATEGORIES.keySet()) {
-            String label = (c.equals(category) ? "> " : "") + c + (mix.containsKey(c) ? " *" : "");
-            button(label, 8, y, 90, () -> { category = c; page = 0; previews.clear(); packs = null; rebuildWidgets(); });
-            y += 22;
-        }
-
-        EditBox box = new EditBox(font, 108, 8, 160, 18, Component.literal("Suchen"));
-        box.setValue(search);
-        box.setResponder(s -> {
-            search = s; page = 0; rebuildWidgets();
-            children().stream().filter(w -> w instanceof EditBox).findFirst().ifPresent(this::setFocused);
-        });
-        addRenderableWidget(box);
-
-        List<String> shown = packs.stream()
-                .filter(p -> p.toLowerCase().contains(search.toLowerCase())).toList();
-        int cols = Math.max(1, (width - 112) / 100);
-        int rows = Math.max(1, (height - 70) / 58);
-        int perPage = cols * rows;
-        int pages = Math.max(1, (shown.size() + perPage - 1) / perPage);
-        page = Math.floorMod(page, pages);
-        for (int i = page * perPage; i < Math.min(shown.size(), (page + 1) * perPage); i++) {
-            String pack = shown.get(i);
-            int x = 108 + (i % perPage % cols) * 100, top = 32 + (i % perPage / cols) * 58;
-            tiles.add(new Tile(previews.get(pack), x + 32, top));
-            String name = pack.replace(".zip", "").replaceAll("[§&].", "");
-            boolean selected = pack.equals(mix.get(category));
-            button((selected ? "✔ " : "") + font.plainSubstrByWidth(name, 76), x, top + 34, 96, () -> {
-                if (selected) mix.remove(category); else mix.put(category, pack);
-                rebuildWidgets();
-            });
-        }
-
-        int bottom = height - 26;
-        button("<", 108, bottom, 20, () -> { page--; rebuildWidgets(); });
-        button(">", 132, bottom, 20, () -> { page++; rebuildWidgets(); });
-        button("Zurücksetzen", width - 196, bottom, 90, () -> { mix.clear(); rebuildWidgets(); });
-        button("Übernehmen", width - 100, bottom, 92, () -> {
-            try { save(); Packs.apply(mix); status = "Fertig!"; }
-            catch (Exception e) { status = "Fehler: " + e.getMessage(); }
-        });
+        String old = search == null ? "" : search.getValue();
+        search = new EditBox(font, 14, 0, width - 144, 16, Component.literal("Pack suchen"));
+        search.setHint(Component.literal("Pack suchen ..."));
+        search.setValue(old);
+        search.setResponder(s -> scroll = 0);
+        addRenderableWidget(search);
     }
 
-    private void button(String text, int x, int y, int w, Runnable action) {
-        addRenderableWidget(Button.builder(Component.literal(text), b -> action.run()).bounds(x, y, w, 20).build());
-    }
-
-    /** Nur Packs anzeigen, die für die Kategorie etwas haben; Vorschau laden. */
-    private void scan() {
-        packs = new ArrayList<>();
+    /** Alle Packs mit Texturen für die Kategorie (einmal geladen). */
+    private Map<String, Map<String, Tex>> packs(String cat) {
+        Map<String, Map<String, Tex>> result = cache.get(cat);
+        if (result != null) return result;
+        result = new LinkedHashMap<>();
         for (String pack : Packs.list()) {
-            Map<String, byte[]> images = new TreeMap<>();
+            Map<String, Tex> textures = new TreeMap<>();
             try {
-                Packs.forEach(pack, category, (rel, file) -> {
-                    if (rel.endsWith(".png")) images.put(rel, Files.readAllBytes(file));
+                Packs.forEach(pack, cat, (rel, file) -> {
+                    if (!rel.endsWith(".png")) return;
+                    try (InputStream in = Files.newInputStream(file)) {
+                        NativeImage image = NativeImage.read(in);
+                        Identifier id = Identifier.fromNamespaceAndPath("packmixer", "preview/" + textureCount++);
+                        minecraft.getTextureManager().register(id, new DynamicTexture(id::toString, image));
+                        textures.put(rel, new Tex(id, image.getWidth(), image.getHeight()));
+                    }
                 });
-                if (images.isEmpty()) continue;
-                packs.add(pack);
-                // "item/..." sortiert hinter "block/" und "entity/", sieht aber am besten aus
-                String best = images.keySet().stream().filter(k -> k.startsWith("item/")).findFirst()
-                        .orElse(images.keySet().iterator().next());
-                NativeImage image = NativeImage.read(new ByteArrayInputStream(images.get(best)));
-                Identifier id = Identifier.fromNamespaceAndPath("packmixer", "preview/" + previews.size());
-                minecraft.getTextureManager().register(id, new DynamicTexture(id::toString, image));
-                previews.put(pack, new Preview(id, image.getWidth(), image.getHeight()));
-            } catch (Exception e) {
-                // kaputtes Pack oder Bild: ohne Vorschau weitermachen
-            }
+            } catch (Exception e) { /* kaputtes Pack überspringen */ }
+            if (!textures.isEmpty()) result.put(pack, textures);
         }
+        cache.put(cat, result);
+        return result;
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
-        super.render(g, mouseX, mouseY, delta);
-        for (Tile t : tiles) {
-            Preview p = t.preview();
-            if (p == null) continue;
-            int s = Math.min(p.width(), p.height()); // animierte Texturen: erstes Bild
-            g.blit(RenderPipelines.GUI_TEXTURED, p.id(), t.x(), t.y(), 0, 0, 32, 32, s, s, p.width(), p.height());
+    public void removed() {
+        for (var c : cache.values())
+            for (var p : c.values())
+                for (Tex t : p.values()) minecraft.getTextureManager().release(t.id());
+        cache.clear();
+    }
+
+    private static void box(GuiGraphics g, int x, int y, int w, int h, int color) {
+        g.fill(x + 2, y, x + w - 2, y + h, color);
+        g.fill(x, y + 2, x + 2, y + h - 2, color);
+        g.fill(x + w - 2, y + 2, x + w, y + h - 2, color);
+    }
+
+    private void text(GuiGraphics g, String s, int x, int y, int maxWidth, int color) {
+        g.drawString(font, font.plainSubstrByWidth(s, maxWidth), x, y, color);
+    }
+
+    private static String clean(String pack) {
+        return pack.replace(".zip", "").replaceAll("[§&].", "");
+    }
+
+    private void button(GuiGraphics g, String label, int x, int y, int w, boolean active, int mx, int my, Runnable action) {
+        boolean over = mx >= x && mx < x + w && my >= y && my < y + 14;
+        box(g, x, y, w, 14, active ? PINK : over ? 0xFF4A3244 : CARD);
+        text(g, label, x + (w - Math.min(w - 4, font.width(label))) / 2, y + 3, w - 4, active ? DARK : WHITE);
+        hits.add(new Hit(x, y, w, 14, action));
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mx, int my, float delta) {
+        hits.clear();
+        int right = width - 116, areaW = right - 16;
+        box(g, 4, 4, width - 8, height - 8, BG);
+        Map<String, Map<String, Tex>> all = packs(category);
+        text(g, category, 12, 10, areaW, WHITE);
+        text(g, all.size() + " Packs dafür", 20 + font.width(category), 10, areaW, GRAY);
+
+        int x = 10, y = 23;
+        for (String c : Packs.CATEGORIES.keySet()) {
+            int w = font.width(c) + 10;
+            if (x + w > right - 6) { x = 10; y += 16; }
+            button(g, c, x, y, w, c.equals(category), mx, my, () -> { category = c; scroll = 0; hovered = null; });
+            x += w + 3;
         }
-        g.drawString(font, status, 162, height - 20, 0xFFFFFFFF);
+
+        // Große Vorschau
+        y += 19;
+        String shown = hovered != null && all.containsKey(hovered) ? hovered : mix.get(category);
+        box(g, 10, y, areaW, 58, CARD);
+        box(g, 14, y + 4, 50, 50, DARK);
+        if (shown != null && all.containsKey(shown)) {
+            preview(g, all.get(shown), 14, y + 4, 50);
+            text(g, clean(shown), 72, y + 16, areaW - 70, WHITE);
+            text(g, shown.endsWith(".zip") ? "Zip-Datei" : "Ordner", 72, y + 30, areaW - 70, GRAY);
+        } else {
+            text(g, "Fahr mit der Maus über ein Pack", 72, y + 25, areaW - 70, GRAY);
+        }
+
+        y += 62;
+        search.setY(y);
+        y += 20;
+
+        // Raster
+        List<String> list = all.keySet().stream()
+                .filter(p -> p.toLowerCase().contains(search.getValue().toLowerCase())).toList();
+        int cols = Math.max(1, areaW / 68), bottom = height - 10;
+        maxScroll = Math.max(0, (list.size() + cols - 1) / cols * 72 - (bottom - y));
+        scroll = Math.min(scroll, maxScroll);
+        hovered = null;
+        g.enableScissor(10, y, right - 6, bottom);
+        for (int i = 0; i < list.size(); i++) {
+            String pack = list.get(i);
+            int tx = 10 + i % cols * 68, ty = y + i / cols * 72 - scroll;
+            if (ty > bottom || ty + 68 < y) continue;
+            boolean over = mx >= tx && mx < tx + 64 && my >= Math.max(ty, y) && my < Math.min(ty + 68, bottom);
+            boolean selected = pack.equals(mix.get(category));
+            if (over) hovered = pack;
+            box(g, tx, ty, 64, 68, selected ? PINK : over ? 0xFF5A3A50 : CARD);
+            box(g, tx + 4, ty + 3, 56, 52, DARK);
+            preview(g, all.get(pack), tx + 6, ty + 3, 52);
+            text(g, clean(pack), tx + 4, ty + 58, 58, selected ? DARK : WHITE);
+            int top = Math.max(ty, y);
+            hits.add(new Hit(tx, top, 64, Math.min(ty + 68, bottom) - top, () -> {
+                if (selected) mix.remove(category); else mix.put(category, pack);
+            }));
+        }
+        g.disableScissor();
+
+        // Seitenleiste
+        box(g, right, 10, 106, height - 62, CARD);
+        text(g, "Dein Mix (" + mix.size() + ")", right + 8, 17, 94, PINK);
+        int line = 34;
+        for (var e : mix.entrySet()) {
+            if (line > height - 76) break;
+            text(g, e.getKey(), right + 8, line, 94, WHITE);
+            text(g, clean(e.getValue()), right + 8, line + 10, 94, GRAY);
+            line += 23;
+        }
+        text(g, status, right + 8, height - 64, 94, PINK);
+        button(g, "Übernehmen", right, height - 46, 106, !mix.isEmpty(), mx, my, () -> {
+            try { save(); Packs.apply(mix); status = "Fertig!"; }
+            catch (Exception ex) { status = "Fehler: " + ex.getMessage(); }
+        });
+        button(g, "Zurücksetzen", right, height - 29, 52, false, mx, my, mix::clear);
+        button(g, "Fertig", right + 54, height - 29, 52, false, mx, my, this::onClose);
+        super.render(g, mx, my, delta);
+    }
+
+    private void preview(GuiGraphics g, Map<String, Tex> t, int x, int y, int size) {
+        float cx = x + size / 2f, cy = y + size / 2f;
+        Matrix4f view = new Matrix4f().rotateX(0.45f);
+        if (category.equals("Crystal")) {
+            float time = (System.currentTimeMillis() % 1_000_000) / 1000f;
+            // Obsidian: aus deinem Mix, sonst die Textur aus dem Spiel
+            Tex obsidian = new Tex(Identifier.withDefaultNamespace("textures/block/obsidian.png"), 16, 16);
+            String chosen = mix.get("Obsidian");
+            if (chosen != null) {
+                var own = packs("Obsidian").get(chosen);
+                if (own != null) obsidian = own.getOrDefault("block/obsidian.png", obsidian);
+            }
+            block(new Matrix4f(view).rotateY(0.785f), obsidian, cx, cy + size * 0.24f, size * 0.36f);
+            flush(g);
+
+            Tex crystal = t.getOrDefault(CRYSTAL,
+                    new Tex(Identifier.withDefaultNamespace("textures/" + CRYSTAL), 64, 32));
+            float bob = (float) Math.sin(time * 2) * size * 0.025f;
+            float cyc = cy - size * 0.17f + bob, s = size * 0.3f, axis = 0.7071f;
+            Matrix4f m = new Matrix4f(view).rotateY(time * 1.5f).rotate(1.047f, axis, 0, axis);
+            cube(m, crystal, 0, cx, cyc, s, false);
+            m.scale(0.875f).rotate(1.047f, axis, 0, axis).rotateY(time * 1.5f);
+            cube(m, crystal, 0, cx, cyc, s, false);
+            m.scale(0.875f).rotate(1.047f, axis, 0, axis).rotateY(time * 1.5f);
+            cube(m, crystal, 32, cx, cyc, s, true);
+            flush(g);
+        } else if (category.equals("Obsidian")) {
+            block(new Matrix4f(view).rotateY(0.785f), t.values().iterator().next(), cx, cy, size * 0.55f);
+            flush(g);
+        } else {
+            String wanted = switch (category) {
+                case "Anchor" -> "block/respawn_anchor_side4.png"; // gerade von vorne
+                case "Glowstone" -> "block/glowstone.png";
+                default -> "item/";
+            };
+            Tex tex = t.getOrDefault(wanted, t.entrySet().stream().filter(e -> e.getKey().startsWith("item/"))
+                    .map(Map.Entry::getValue).findFirst().orElse(t.values().iterator().next()));
+            int s = size * 3 / 4, frame = Math.min(tex.w(), tex.h());
+            g.blit(RenderPipelines.GUI_TEXTURED, tex.id(), x + (size - s) / 2, y + (size - s) / 2,
+                    0, 0, s, s, frame, frame, tex.w(), tex.h());
+        }
+    }
+
+    private void block(Matrix4f m, Tex tex, float cx, float cy, float s) {
+        int th = 16 * tex.h() / tex.w(); // animierte Texturen: erstes Bild
+        for (int i = 0; i < 6; i++) face(m, i, tex, 0, 0, 16, 16, th, cx, cy, s, true);
+    }
+
+    private void cube(Matrix4f m, Tex tex, int u, float cx, float cy, float s, boolean cull) {
+        int[][] uv = {{8, 8}, {16, 8}, {24, 8}, {0, 8}, {8, 0}, {16, 0}};
+        for (int i = 0; i < 6; i++) face(m, i, tex, u + uv[i][0], uv[i][1], 8, 64, 32, cx, cy, s, cull);
+    }
+
+    /** Ecke oben links, Richtung rechts, Richtung unten: vorne, rechts, hinten, links, oben, unten. */
+    private static final float[][] SIDES = {
+            {-.5f, .5f, .5f, 1, 0, 0, 0, -1, 0}, {.5f, .5f, .5f, 0, 0, -1, 0, -1, 0},
+            {.5f, .5f, -.5f, -1, 0, 0, 0, -1, 0}, {-.5f, .5f, -.5f, 0, 0, 1, 0, -1, 0},
+            {-.5f, .5f, -.5f, 1, 0, 0, 0, 0, 1}, {-.5f, -.5f, .5f, 1, 0, 0, 0, 0, -1}};
+
+    private void face(Matrix4f m, int i, Tex tex, int u, int v, int size, int tw, int th,
+                      float cx, float cy, float s, boolean cull) {
+        float[] f = SIDES[i];
+        Vector3f o = m.transformPosition(new Vector3f(f[0], f[1], f[2]));
+        Vector3f a = m.transformDirection(new Vector3f(f[3], f[4], f[5]));
+        Vector3f b = m.transformDirection(new Vector3f(f[6], f[7], f[8]));
+        float ux = a.x * s / 16, uy = -a.y * s / 16, vx = b.x * s / 16, vy = -b.y * s / 16;
+        boolean back = ux * vy - uy * vx < 0;
+        if (back && cull) return;
+        float ox = cx + o.x * s, oy = cy - o.y * s;
+        // Rückseiten gespiegelt zeichnen, sonst blendet die Grafikkarte sie aus
+        Matrix3x2f matrix = back
+                ? new Matrix3x2f(-ux, -uy, vx, vy, ox + ux * 16, oy + uy * 16)
+                : new Matrix3x2f(ux, uy, vx, vy, ox, oy);
+        int color = i == 4 ? 0xFFFFFFFF : i % 2 == 0 ? 0xFFD8D8D8 : 0xFFB0B0B0;
+        float depth = o.z + (a.z + b.z) / 2;
+        faces.add(new Face(depth, matrix, tex, back ? u + size : u, v, back ? -size : size, tw, th, color));
+    }
+
+    /** Von hinten nach vorne zeichnen. */
+    private void flush(GuiGraphics g) {
+        faces.sort(Comparator.comparingDouble(Face::depth));
+        for (Face f : faces) {
+            g.pose().pushMatrix();
+            g.pose().mul(f.matrix());
+            g.blit(RenderPipelines.GUI_TEXTURED, f.tex().id(), 0, 0, f.u(), f.v(), 16, 16,
+                    f.size(), Math.abs(f.size()), f.tw(), f.th(), f.color());
+            g.pose().popMatrix();
+        }
+        faces.clear();
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (super.mouseClicked(event, doubleClick)) return true;
+        for (Hit h : hits) {
+            if (event.x() >= h.x() && event.x() < h.x() + h.w() && event.y() >= h.y() && event.y() < h.y() + h.h()) {
+                h.action().run();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double dx, double dy) {
+        scroll = Math.max(0, Math.min(maxScroll, scroll - (int) (dy * 24)));
+        return true;
     }
 
     private static Path config() { return Packs.dir().resolveSibling("packmixer.properties"); }
