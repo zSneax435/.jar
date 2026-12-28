@@ -26,6 +26,7 @@ final class Packs {
         add("Mace", "item/mace.");
         add("Wind Charge", "item/wind_charge.", "entity/projectiles/wind_charge", "entity/wind_charge");
         add("Bogen", "item/bow.", "item/bow_pulling_");
+        add("Glint", "misc/enchanted_glint", "misc/enchanted_item_glint");
         add("Feuer", "block/fire_", "block/soul_fire_");
         add("Rüstung", "entity/equipment/humanoid", "item/netherite_helmet.", "item/netherite_chestplate.",
                 "item/netherite_leggings.", "item/netherite_boots.", "item/diamond_helmet.",

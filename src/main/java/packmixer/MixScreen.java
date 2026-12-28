@@ -267,6 +267,13 @@ public class MixScreen extends Screen {
             int now = (int) (System.currentTimeMillis() / 50 % count); // ein Bild pro Tick
             g.blit(RenderPipelines.GUI_TEXTURED, fire.id(), x + 2, y + 2, 0, now * frame,
                     size - 4, size - 4, frame, frame, fire.w(), fire.h());
+        } else if (category.equals("Glint")) {
+            Tex glint = t.getOrDefault("misc/enchanted_glint_item.png", t.values().iterator().next());
+            int s = size - 4, off = (int) (System.currentTimeMillis() / 60 % s);
+            // läuft durch: rechter Teil, dahinter wieder der Anfang
+            g.blit(RenderPipelines.GUI_TEXTURED, glint.id(), x + 2, y + 2, off, 0, s - off, s, s - off, s, s, s);
+            if (off > 0)
+                g.blit(RenderPipelines.GUI_TEXTURED, glint.id(), x + 2 + s - off, y + 2, 0, 0, off, s, off, s, s, s);
         } else {
             String wanted = switch (category) {
                 case "Anchor" -> "block/respawn_anchor_side4.png"; // gerade von vorne
