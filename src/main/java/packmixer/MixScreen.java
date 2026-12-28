@@ -21,14 +21,20 @@ import org.joml.Vector3f;
 public class MixScreen extends Screen {
     private static final Map<String, String> mix = new LinkedHashMap<>();
     private static final int WHITE = 0xFFFFFFFF, GRAY = 0xFFA8909E, DARK = 0xFF120A10;
-    private static final String[] THEMES = {"Pink", "Lila", "Blau", "Grün", "Rot"};
+    private static final String[] THEMES = {"Pink", "Lila", "Blau", "Grün", "Rot", "Gold", "Türkis", "Orange", "Eis"};
+    private static final String[] SCENES = {"Funken", "Sterne", "Sunset", "Mondnacht", "Schnee", "Polarlicht"};
+    private static int scene;
     /** Akzent, Hintergrund, Karte, Hover */
     private static final int[][] COLORS = {
             {0xFFFF9EC4, 0xF0241620, 0xFF332230, 0xFF5A3A50},
             {0xFFC49EFF, 0xF01B1626, 0xFF2A2338, 0xFF4A3A62},
             {0xFF8ECBFF, 0xF0141C26, 0xFF1F2B3A, 0xFF324A66},
             {0xFF8EF0A8, 0xF0141F18, 0xFF1F3026, 0xFF325240},
-            {0xFFFF8080, 0xF0241414, 0xFF332020, 0xFF5C3434}};
+            {0xFFFF8080, 0xF0241414, 0xFF332020, 0xFF5C3434},
+            {0xFFFFD66B, 0xF0201A0E, 0xFF302816, 0xFF524424},
+            {0xFF6BEFE6, 0xF00E2020, 0xFF163030, 0xFF245250},
+            {0xFFFFA860, 0xF022160E, 0xFF332216, 0xFF573A24},
+            {0xFFE6F4FF, 0xF0181C22, 0xFF262C36, 0xFF434E60}};
     private static int theme, PINK, BG, CARD, HOVER;
     static { setTheme(0); }
 
@@ -36,7 +42,7 @@ public class MixScreen extends Screen {
         theme = Math.floorMod(i, THEMES.length);
         PINK = COLORS[theme][0];
         BG = COLORS[theme][1];
-        CARD = COLORS[theme][2];
+        CARD = COLORS[theme][2] & 0xFFFFFF | 0xC4000000; // durchsichtig, Hintergrund scheint durch
         HOVER = COLORS[theme][3];
     }
 
@@ -134,6 +140,105 @@ public class MixScreen extends Screen {
         }
     }
 
+    private void remember() {
+        try { save(); } catch (IOException ex) { status = "Fehler: " + ex.getMessage(); }
+    }
+
+    private void background(GuiGraphics g) {
+        int l = 4, t = 4, r = width - 4, b = height - 4, w = r - l, h = b - t;
+        double time = System.currentTimeMillis() / 1000.0;
+        g.enableScissor(l, t, r, b);
+        switch (scene) {
+            case 1 -> { // Sterne
+                g.fillGradient(l, t, r, b, 0xF0050510, BG);
+                stars(g, time, 140, h);
+                shootingStar(g, time);
+            }
+            case 2 -> { // Sonnenuntergang
+                int horizon = t + h * 2 / 3;
+                g.fillGradient(l, t, r, horizon, 0xFF2A1650, 0xFFE8734A);
+                int sunY = horizon - 14 + (int) (Math.sin(time / 3) * 4);
+                circle(g, l + w / 2, sunY, 38, 0x40FFB060);
+                circle(g, l + w / 2, sunY, 30, 0xFFFFC257);
+                g.fillGradient(l, horizon, r, b, 0xFF7A2E55, 0xFF160A28);
+                for (int i = 0; i < 24; i++) { // Glitzern auf dem Wasser
+                    int y = horizon + 3 + i * (b - horizon) / 24;
+                    int half = 6 + i + (int) (Math.sin(time * 2 + i * 1.7) * 6);
+                    int x = l + w / 2 + (int) (Math.sin(time + i) * 5);
+                    g.fill(x - half, y, x + half, y + 1, 0x90FFC257);
+                }
+                g.fill(l, t, r, b, 0x38000000);
+            }
+            case 3 -> { // Nacht mit Mond
+                g.fillGradient(l, t, r, b, 0xFF050A1E, 0xFF1C2A52);
+                stars(g, time, 90, h * 3 / 4);
+                shootingStar(g, time);
+                int mx = l + w * 2 / 3, my = t + h / 3 + (int) (Math.sin(time / 4) * 3);
+                circle(g, mx, my, 34, 0x20FFF4C8);
+                circle(g, mx, my, 27, 0x30FFF4C8);
+                circle(g, mx, my, 21, 0xFFF5EFD0);
+                circle(g, mx - 7, my - 5, 5, 0xFFDCD5B4);
+                circle(g, mx + 8, my + 7, 4, 0xFFDCD5B4);
+                circle(g, mx + 4, my - 10, 2, 0xFFDCD5B4);
+                for (int x = l; x < r; x += 3) { // Hügel
+                    int top = b - 34 - (int) (Math.sin(x / 47.0) * 14 + Math.sin(x / 19.0) * 5);
+                    g.fill(x, top, x + 3, b, 0xFF070B16);
+                }
+            }
+            case 4 -> { // Schnee
+                g.fillGradient(l, t, r, b, 0xF0101828, 0xF0334766);
+                for (int i = 0; i < 130; i++) {
+                    int y = t + (int) ((time * (10 + i % 5 * 6) + i * 37) % h);
+                    int x = l + (int) Math.floorMod((long) (i * 89 + Math.sin(time + i) * 9), (long) w);
+                    int size = i % 6 == 0 ? 2 : 1;
+                    g.fill(x, y, x + size, y + size, i % 3 == 0 ? 0xE0FFFFFF : 0x80FFFFFF);
+                }
+            }
+            case 5 -> { // Polarlicht
+                g.fillGradient(l, t, r, b, 0xFF040A14, 0xFF0C1A24);
+                stars(g, time, 60, h);
+                for (int x = l; x < r; x += 3) {
+                    int top = t + h / 6 + (int) (Math.sin(x / 60.0 + time * 0.7) * 22 + Math.sin(x / 23.0 - time) * 8);
+                    int mid = top + h / 4;
+                    int color = Math.sin(x / 110.0 + time * 0.3) > 0 ? 0x50FFA8 : 0x9A6BFF;
+                    g.fillGradient(x, top, x + 3, mid, color, 0x70000000 | color);
+                    g.fillGradient(x, mid, x + 3, mid + h / 4, 0x70000000 | color, color);
+                }
+            }
+            default -> { // Funken
+                g.fill(l, t, r, b, BG);
+                g.fillGradient(l, t, r, t + h / 2, 0x40000000 | (PINK & 0xFFFFFF), PINK & 0xFFFFFF);
+                particles(g);
+            }
+        }
+        g.disableScissor();
+    }
+
+    private void stars(GuiGraphics g, double time, int count, int area) {
+        for (int i = 0; i < count; i++) {
+            int x = 4 + (i * 131 + i * i * 17) % (width - 8), y = 4 + (i * 71 + i * i * 7) % area;
+            int alpha = 70 + (int) (170 * Math.abs(Math.sin(time * (0.5 + i % 5 * 0.25) + i)));
+            int size = i % 11 == 0 ? 2 : 1;
+            g.fill(x, y, x + size, y + size, alpha << 24 | 0xFFFFFF);
+        }
+    }
+
+    private void shootingStar(GuiGraphics g, double time) {
+        double phase = time % 5; // alle 5 Sekunden eine
+        if (phase > 1) return;
+        int x = 20 + (int) (time / 5 % 1000) * 137 % Math.max(1, width / 2) + (int) (phase * 160);
+        int y = 12 + (int) (phase * 70);
+        for (int i = 0; i < 16; i++)
+            g.fill(x - i * 2, y - i, x - i * 2 + 2, y - i + 1, (int) ((1 - phase) * (255 - i * 15)) << 24 | 0xFFFFFF);
+    }
+
+    private static void circle(GuiGraphics g, int cx, int cy, int radius, int color) {
+        for (int dy = -radius; dy <= radius; dy++) {
+            int half = (int) Math.sqrt(radius * radius - dy * dy);
+            g.fill(cx - half, cy + dy, cx + half, cy + dy + 1, color);
+        }
+    }
+
     private void sound(float pitch) {
         minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, pitch));
     }
@@ -159,20 +264,13 @@ public class MixScreen extends Screen {
     public void render(GuiGraphics g, int mx, int my, float delta) {
         hits.clear();
         int right = width - 116, areaW = right - 16;
-        box(g, 4, 4, width - 8, height - 8, BG);
-        g.fillGradient(6, 6, width - 6, height / 2, 0x40000000 | (PINK & 0xFFFFFF), PINK & 0xFFFFFF);
-        particles(g);
+        background(g);
         Map<String, Map<String, Tex>> all = packs(category);
         String brand = "Sneax´s Essentials";
         g.drawString(font, brand, 12, 10, PINK);
         int after = 24 + font.width(brand);
         text(g, category, after, 10, areaW, WHITE);
         text(g, all.size() + " Packs dafür", after + 8 + font.width(category), 10, areaW, GRAY);
-
-        button(g, "Theme: " + THEMES[theme], right - 90, 7, 82, false, mx, my, () -> {
-            setTheme(theme + 1);
-            try { save(); } catch (IOException ex) { status = "Fehler: " + ex.getMessage(); }
-        });
 
         int x = 10, y = 23;
         for (String c : Packs.CATEGORIES.keySet()) {
@@ -241,12 +339,20 @@ public class MixScreen extends Screen {
         text(g, "Dein Mix (" + mix.size() + ")", right + 8, 17, 94, PINK);
         int line = 34;
         for (var e : mix.entrySet()) {
-            if (line > height - 76) break;
+            if (line > height - 116) break;
             text(g, e.getKey(), right + 8, line, 94, WHITE);
             text(g, clean(e.getValue()), right + 8, line + 8, 94, GRAY);
             line += 17;
         }
-        text(g, status, right + 8, height - 64, 94, PINK);
+        text(g, status, right + 8, height - 102, 94, PINK);
+        button(g, "BG: " + SCENES[scene], right + 4, height - 90, 98, false, mx, my, () -> {
+            scene = (scene + 1) % SCENES.length;
+            remember();
+        });
+        button(g, "Farbe: " + THEMES[theme], right + 4, height - 72, 98, false, mx, my, () -> {
+            setTheme(theme + 1);
+            remember();
+        });
         button(g, "Übernehmen", right, height - 46, 106, !mix.isEmpty(), mx, my, () -> {
             try { save(); Packs.apply(mix); status = "Fertig!";
                 minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.PLAYER_LEVELUP, 1.2f)); }
@@ -460,6 +566,8 @@ public class MixScreen extends Screen {
         try (Reader r = Files.newBufferedReader(config())) { p.load(r); } catch (IOException e) { return; }
         try { setTheme(Integer.parseInt(p.getProperty("theme", "0"))); }
         catch (NumberFormatException e) { setTheme(0); }
+        try { scene = Math.floorMod(Integer.parseInt(p.getProperty("bg", "0")), SCENES.length); }
+        catch (NumberFormatException e) { scene = 0; }
         mix.clear();
         for (String c : Packs.CATEGORIES.keySet()) {
             String pack = p.getProperty(c);
@@ -471,6 +579,7 @@ public class MixScreen extends Screen {
         Properties p = new Properties();
         p.putAll(mix);
         p.setProperty("theme", String.valueOf(theme));
+        p.setProperty("bg", String.valueOf(scene));
         try (Writer w = Files.newBufferedWriter(config())) { p.store(w, null); }
     }
 }
