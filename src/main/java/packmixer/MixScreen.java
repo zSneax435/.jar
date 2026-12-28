@@ -163,8 +163,11 @@ public class MixScreen extends Screen {
         g.fillGradient(6, 6, width - 6, height / 2, 0x40000000 | (PINK & 0xFFFFFF), PINK & 0xFFFFFF);
         particles(g);
         Map<String, Map<String, Tex>> all = packs(category);
-        text(g, category, 12, 10, areaW, WHITE);
-        text(g, all.size() + " Packs dafür", 20 + font.width(category), 10, areaW, GRAY);
+        String brand = "Sneax´s Essentials";
+        g.drawString(font, brand, 12, 10, PINK);
+        int after = 24 + font.width(brand);
+        text(g, category, after, 10, areaW, WHITE);
+        text(g, all.size() + " Packs dafür", after + 8 + font.width(category), 10, areaW, GRAY);
 
         button(g, "Theme: " + THEMES[theme], right - 90, 7, 82, false, mx, my, () -> {
             setTheme(theme + 1);
