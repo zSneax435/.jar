@@ -21,6 +21,15 @@ final class Packs {
         add("Glowstone", "block/glowstone.", "item/glowstone_dust.");
         add("Totem", "item/totem_of_undying.");
         add("Schwert", "item/netherite_sword.", "item/diamond_sword.");
+        add("Axt", "item/netherite_axe.", "item/diamond_axe.");
+        add("Spitzhacke", "item/netherite_pickaxe.", "item/diamond_pickaxe.");
+        add("Mace", "item/mace.");
+        add("Wind Charge", "item/wind_charge.", "entity/projectiles/wind_charge", "entity/wind_charge");
+        add("Bogen", "item/bow.", "item/bow_pulling_");
+        add("Feuer", "block/fire_", "block/soul_fire_");
+        add("Rüstung", "entity/equipment/humanoid", "item/netherite_helmet.", "item/netherite_chestplate.",
+                "item/netherite_leggings.", "item/netherite_boots.", "item/diamond_helmet.",
+                "item/diamond_chestplate.", "item/diamond_leggings.", "item/diamond_boots.");
     }
     private static void add(String name, String... paths) { CATEGORIES.put(name, paths); }
 

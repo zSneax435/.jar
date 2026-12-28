@@ -217,8 +217,8 @@ public class MixScreen extends Screen {
         for (var e : mix.entrySet()) {
             if (line > height - 76) break;
             text(g, e.getKey(), right + 8, line, 94, WHITE);
-            text(g, clean(e.getValue()), right + 8, line + 10, 94, GRAY);
-            line += 23;
+            text(g, clean(e.getValue()), right + 8, line + 8, 94, GRAY);
+            line += 17;
         }
         text(g, status, right + 8, height - 64, 94, PINK);
         button(g, "Übernehmen", right, height - 46, 106, !mix.isEmpty(), mx, my, () -> {
@@ -260,6 +260,13 @@ public class MixScreen extends Screen {
         } else if (category.equals("Obsidian")) {
             block(new Matrix4f(view).rotateY(0.785f), t.values().iterator().next(), cx, cy, size * 0.55f);
             flush(g);
+        } else if (category.equals("Feuer")) {
+            Tex fire = t.getOrDefault("block/fire_1.png",
+                    t.getOrDefault("block/fire_0.png", t.values().iterator().next()));
+            int frame = fire.w(), count = Math.max(1, fire.h() / frame);
+            int now = (int) (System.currentTimeMillis() / 50 % count); // ein Bild pro Tick
+            g.blit(RenderPipelines.GUI_TEXTURED, fire.id(), x + 2, y + 2, 0, now * frame,
+                    size - 4, size - 4, frame, frame, fire.w(), fire.h());
         } else {
             String wanted = switch (category) {
                 case "Anchor" -> "block/respawn_anchor_side4.png"; // gerade von vorne
@@ -267,7 +274,7 @@ public class MixScreen extends Screen {
                 default -> "item/";
             };
             Tex tex = t.getOrDefault(wanted, t.entrySet().stream().filter(e -> e.getKey().startsWith("item/"))
-                    .map(Map.Entry::getValue).findFirst().orElse(t.values().iterator().next()));
+                    .map(Map.Entry::getValue).reduce((a, b) -> b).orElse(t.values().iterator().next()));
             int s = size * 3 / 4, frame = Math.min(tex.w(), tex.h());
             g.blit(RenderPipelines.GUI_TEXTURED, tex.id(), x + (size - s) / 2, y + (size - s) / 2,
                     0, 0, s, s, frame, frame, tex.w(), tex.h());
