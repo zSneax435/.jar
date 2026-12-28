@@ -313,6 +313,8 @@ public class MixScreen extends Screen {
             Tex widget = t.getOrDefault("gui/sprites/widget/button.png", t.values().iterator().next());
             g.blit(RenderPipelines.GUI_TEXTURED, widget.id(), x + 1, y + size / 2 - 7, 0, 0,
                     size - 2, 14, widget.w(), widget.h(), widget.w(), widget.h());
+        } else if (category.equals("Rüstung")) {
+            armor(g, t, x, y, size);
         } else if (category.equals("Glint")) {
             Tex glint = t.getOrDefault("misc/enchanted_glint_item.png", t.values().iterator().next());
             int s = size - 4, off = (int) (System.currentTimeMillis() / 60 % s);
@@ -332,6 +334,53 @@ public class MixScreen extends Screen {
             g.blit(RenderPipelines.GUI_TEXTURED, tex.id(), x + (size - s) / 2, y + (size - s) / 2,
                     0, 0, s, s, frame, frame, tex.w(), tex.h());
         }
+    }
+
+    /** Ganze Rüstung von vorne (16 x 32 Modellpixel). */
+    private void armor(GuiGraphics g, Map<String, Tex> t, int x, int y, int size) {
+        Tex top = layer(t, "humanoid"), legs = layer(t, "humanoid_leggings");
+        if (top == null && legs == null) { // Pack hat nur Item-Bilder: alle vier zeigen
+            String[] pieces = {"helmet", "chestplate", "leggings", "boots"};
+            int s = size / 2 - 2;
+            for (int i = 0; i < 4; i++) {
+                Tex item = t.getOrDefault("item/netherite_" + pieces[i] + ".png",
+                        t.get("item/diamond_" + pieces[i] + ".png"));
+                if (item == null) continue;
+                g.blit(RenderPipelines.GUI_TEXTURED, item.id(), x + 2 + i % 2 * s, y + 2 + i / 2 * s,
+                        0, 0, s, s, item.w(), item.w(), item.w(), item.h());
+            }
+            return;
+        }
+        float scale = (size - 4) / 32f;
+        g.pose().pushMatrix();
+        g.pose().translate(x + size / 2f - 8 * scale, y + 2);
+        g.pose().scale(scale, scale);
+        if (legs != null) {
+            part(g, legs, 4, 20, 4, 12, 4, 20, false);   // Beine
+            part(g, legs, 4, 20, 4, 12, 8, 20, true);
+            part(g, legs, 20, 20, 8, 12, 4, 8, false);   // Hüfte
+        }
+        if (top != null) {
+            part(g, top, 4, 20, 4, 12, 4, 20, false);    // Stiefel
+            part(g, top, 4, 20, 4, 12, 8, 20, true);
+            part(g, top, 20, 20, 8, 12, 4, 8, false);    // Brustplatte
+            part(g, top, 44, 20, 4, 12, 0, 8, false);    // Arme
+            part(g, top, 44, 20, 4, 12, 12, 8, true);
+            part(g, top, 8, 8, 8, 8, 4, 0, false);       // Helm
+            part(g, top, 40, 8, 8, 8, 4, 0, false);
+        }
+        g.pose().popMatrix();
+    }
+
+    private static Tex layer(Map<String, Tex> t, String folder) {
+        String base = "entity/equipment/" + folder + "/";
+        return t.getOrDefault(base + "netherite.png", t.get(base + "diamond.png"));
+    }
+
+    /** u/v/w/h sind Pixel der 64x32-Rüstungstextur. */
+    private static void part(GuiGraphics g, Tex tex, int u, int v, int w, int h, int x, int y, boolean mirror) {
+        g.blit(RenderPipelines.GUI_TEXTURED, tex.id(), x, y, mirror ? u + w : u, v, w, h,
+                mirror ? -w : w, h, 64, 32);
     }
 
     private void block(Matrix4f m, Tex tex, float cx, float cy, float s) {
