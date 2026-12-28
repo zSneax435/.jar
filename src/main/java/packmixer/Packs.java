@@ -33,6 +33,7 @@ final class Packs {
                 "gui/container/enchanting_table.", "gui/container/brewing_stand.");
         add("Buttons", "gui/sprites/widget/");
         add("Glint", "misc/enchanted_glint", "misc/enchanted_item_glint");
+        add("Cobweb", "block/cobweb.");
         add("Feuer", "block/fire_", "block/soul_fire_");
         add("Rüstung", "entity/equipment/humanoid", "item/netherite_helmet.", "item/netherite_chestplate.",
                 "item/netherite_leggings.", "item/netherite_boots.", "item/diamond_helmet.",
