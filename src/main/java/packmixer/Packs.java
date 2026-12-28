@@ -26,6 +26,12 @@ final class Packs {
         add("Mace", "item/mace.");
         add("Wind Charge", "item/wind_charge.", "entity/projectiles/wind_charge", "entity/wind_charge");
         add("Bogen", "item/bow.", "item/bow_pulling_");
+        add("Hotbar", "gui/sprites/hud/hotbar");
+        add("Inventar", "gui/container/inventory.", "gui/container/creative_inventory/");
+        add("Kisten", "gui/container/generic_54.", "gui/container/shulker_box.");
+        add("Menüs", "gui/container/crafting_table.", "gui/container/furnace.", "gui/container/anvil.",
+                "gui/container/enchanting_table.", "gui/container/brewing_stand.");
+        add("Buttons", "gui/sprites/widget/");
         add("Glint", "misc/enchanted_glint", "misc/enchanted_item_glint");
         add("Feuer", "block/fire_", "block/soul_fire_");
         add("Rüstung", "entity/equipment/humanoid", "item/netherite_helmet.", "item/netherite_chestplate.",

@@ -20,8 +20,26 @@ import org.joml.Vector3f;
 
 public class MixScreen extends Screen {
     private static final Map<String, String> mix = new LinkedHashMap<>();
-    private static final int PINK = 0xFFFF9EC4, BG = 0xF0241620, CARD = 0xFF332230,
-            DARK = 0xFF120A10, WHITE = 0xFFFFFFFF, GRAY = 0xFFA8909E;
+    private static final int WHITE = 0xFFFFFFFF, GRAY = 0xFFA8909E, DARK = 0xFF120A10;
+    private static final String[] THEMES = {"Pink", "Lila", "Blau", "Grün", "Rot"};
+    /** Akzent, Hintergrund, Karte, Hover */
+    private static final int[][] COLORS = {
+            {0xFFFF9EC4, 0xF0241620, 0xFF332230, 0xFF5A3A50},
+            {0xFFC49EFF, 0xF01B1626, 0xFF2A2338, 0xFF4A3A62},
+            {0xFF8ECBFF, 0xF0141C26, 0xFF1F2B3A, 0xFF324A66},
+            {0xFF8EF0A8, 0xF0141F18, 0xFF1F3026, 0xFF325240},
+            {0xFFFF8080, 0xF0241414, 0xFF332020, 0xFF5C3434}};
+    private static int theme, PINK, BG, CARD, HOVER;
+    static { setTheme(0); }
+
+    private static void setTheme(int i) {
+        theme = Math.floorMod(i, THEMES.length);
+        PINK = COLORS[theme][0];
+        BG = COLORS[theme][1];
+        CARD = COLORS[theme][2];
+        HOVER = COLORS[theme][3];
+    }
+
     private static final String CRYSTAL = "entity/end_crystal/end_crystal.png";
 
     private record Tex(Identifier id, int w, int h) {}
@@ -95,7 +113,7 @@ public class MixScreen extends Screen {
     private static void glow(GuiGraphics g, int x, int y, int w, int h, float strength) {
         for (int i = 3; i >= 1; i--) {
             int alpha = (int) (strength * (80 - i * 20));
-            box(g, x - i, y - i, w + i * 2, h + i * 2, alpha << 24 | 0xFF9EC4);
+            box(g, x - i, y - i, w + i * 2, h + i * 2, alpha << 24 | (PINK & 0xFFFFFF));
         }
     }
 
@@ -112,7 +130,7 @@ public class MixScreen extends Screen {
             int py = height - 8 - (int) rise;
             int alpha = (int) (130 * Math.sin(Math.PI * rise / (height - 16)));
             int size = i % 5 == 0 ? 2 : 1;
-            g.fill(px, py, px + size, py + size, alpha << 24 | 0xFF9EC4);
+            g.fill(px, py, px + size, py + size, alpha << 24 | (PINK & 0xFFFFFF));
         }
     }
 
@@ -131,7 +149,7 @@ public class MixScreen extends Screen {
     private void button(GuiGraphics g, String label, int x, int y, int w, boolean active, int mx, int my, Runnable action) {
         boolean over = mx >= x && mx < x + w && my >= y && my < y + 14;
         if (over || active) glow(g, x, y, w, 14, active ? pulse() * 0.8f : 0.6f);
-        box(g, x, y, w, 14, active ? PINK : over ? 0xFF4A3244 : CARD);
+        box(g, x, y, w, 14, active ? PINK : over ? HOVER : CARD);
         g.drawString(font, font.plainSubstrByWidth(label, w - 4), x + (w - Math.min(w - 4, font.width(label))) / 2, y + 3,
                 active ? DARK : WHITE, !active);
         hits.add(new Hit(x, y, w, 14, action));
@@ -142,11 +160,16 @@ public class MixScreen extends Screen {
         hits.clear();
         int right = width - 116, areaW = right - 16;
         box(g, 4, 4, width - 8, height - 8, BG);
-        g.fillGradient(6, 6, width - 6, height / 2, 0x40FF6FAE, 0x00FF6FAE);
+        g.fillGradient(6, 6, width - 6, height / 2, 0x40000000 | (PINK & 0xFFFFFF), PINK & 0xFFFFFF);
         particles(g);
         Map<String, Map<String, Tex>> all = packs(category);
         text(g, category, 12, 10, areaW, WHITE);
         text(g, all.size() + " Packs dafür", 20 + font.width(category), 10, areaW, GRAY);
+
+        button(g, "Theme: " + THEMES[theme], right - 90, 7, 82, false, mx, my, () -> {
+            setTheme(theme + 1);
+            try { save(); } catch (IOException ex) { status = "Fehler: " + ex.getMessage(); }
+        });
 
         int x = 10, y = 23;
         for (String c : Packs.CATEGORIES.keySet()) {
@@ -198,7 +221,7 @@ public class MixScreen extends Screen {
             if (over) ty -= 2;
             if (selected) glow(g, tx, ty, 64, 68, pulse());
             else if (over) glow(g, tx, ty, 64, 68, 0.7f);
-            box(g, tx, ty, 64, 68, selected ? PINK : over ? 0xFF5A3A50 : CARD);
+            box(g, tx, ty, 64, 68, selected ? PINK : over ? HOVER : CARD);
             box(g, tx + 4, ty + 3, 56, 52, DARK);
             preview(g, all.get(pack), tx + 6, ty + 3, 52);
             g.drawString(font, font.plainSubstrByWidth(clean(pack), 58), tx + 4, ty + 58, selected ? DARK : WHITE, !selected);
@@ -267,6 +290,29 @@ public class MixScreen extends Screen {
             int now = (int) (System.currentTimeMillis() / 50 % count); // ein Bild pro Tick
             g.blit(RenderPipelines.GUI_TEXTURED, fire.id(), x + 2, y + 2, 0, now * frame,
                     size - 4, size - 4, frame, frame, fire.w(), fire.h());
+        } else if (category.equals("Hotbar")) {
+            Tex hotbar = t.get("gui/sprites/hud/hotbar.png");
+            if (hotbar != null) { // die ersten drei Slots
+                g.blit(RenderPipelines.GUI_TEXTURED, hotbar.id(), x + 1, y + size / 2 - (size - 2) * 11 / 62,
+                        0, 0, size - 2, (size - 2) * 22 / 62, 62, 22, 182, 22);
+            } else {
+                Tex first = t.values().iterator().next();
+                g.blit(RenderPipelines.GUI_TEXTURED, first.id(), x + 2, y + 2, 0, 0,
+                        size - 4, size - 4, first.w(), first.h(), first.w(), first.h());
+            }
+        } else if (category.equals("Inventar") || category.equals("Kisten") || category.equals("Menüs")) {
+            boolean chest = category.equals("Kisten");
+            Tex menu = t.getOrDefault(chest ? "gui/container/generic_54.png"
+                    : category.equals("Inventar") ? "gui/container/inventory.png" : "gui/container/crafting_table.png",
+                    t.values().iterator().next());
+            int high = chest ? 222 : 166, w = (size - 2) * 176 / high; // sichtbarer Teil der 256x256-Datei
+            w = Math.min(w, size - 2);
+            g.blit(RenderPipelines.GUI_TEXTURED, menu.id(), x + (size - w) / 2, y + 1, 0, 0,
+                    w, size - 2, 176, high, 256, 256);
+        } else if (category.equals("Buttons")) {
+            Tex widget = t.getOrDefault("gui/sprites/widget/button.png", t.values().iterator().next());
+            g.blit(RenderPipelines.GUI_TEXTURED, widget.id(), x + 1, y + size / 2 - 7, 0, 0,
+                    size - 2, 14, widget.w(), widget.h(), widget.w(), widget.h());
         } else if (category.equals("Glint")) {
             Tex glint = t.getOrDefault("misc/enchanted_glint_item.png", t.values().iterator().next());
             int s = size - 4, off = (int) (System.currentTimeMillis() / 60 % s);
@@ -360,6 +406,8 @@ public class MixScreen extends Screen {
     private static void load() {
         Properties p = new Properties();
         try (Reader r = Files.newBufferedReader(config())) { p.load(r); } catch (IOException e) { return; }
+        try { setTheme(Integer.parseInt(p.getProperty("theme", "0"))); }
+        catch (NumberFormatException e) { setTheme(0); }
         mix.clear();
         for (String c : Packs.CATEGORIES.keySet()) {
             String pack = p.getProperty(c);
@@ -370,6 +418,7 @@ public class MixScreen extends Screen {
     private static void save() throws IOException {
         Properties p = new Properties();
         p.putAll(mix);
+        p.setProperty("theme", String.valueOf(theme));
         try (Writer w = Files.newBufferedWriter(config())) { p.store(w, null); }
     }
 }
