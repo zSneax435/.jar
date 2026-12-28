@@ -9,6 +9,8 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -32,6 +34,8 @@ public class MixScreen extends Screen {
     private String category = "Crystal", status = "", hovered;
     private EditBox search;
     private int scroll, maxScroll, textureCount;
+    private float smooth;
+    private long opened = System.currentTimeMillis();
 
     public MixScreen() {
         super(Component.literal("Pack Mixer"));
@@ -42,6 +46,7 @@ public class MixScreen extends Screen {
     protected void init() {
         String old = search == null ? "" : search.getValue();
         search = new EditBox(font, 14, 0, width - 144, 16, Component.literal("Pack suchen"));
+        search.setBordered(false);
         search.setHint(Component.literal("Pack suchen ..."));
         search.setValue(old);
         search.setResponder(s -> scroll = 0);
@@ -86,6 +91,35 @@ public class MixScreen extends Screen {
         g.fill(x + w - 2, y + 2, x + w, y + h - 2, color);
     }
 
+    /** Weiches Leuchten um ein Rechteck. */
+    private static void glow(GuiGraphics g, int x, int y, int w, int h, float strength) {
+        for (int i = 3; i >= 1; i--) {
+            int alpha = (int) (strength * (80 - i * 20));
+            box(g, x - i, y - i, w + i * 2, h + i * 2, alpha << 24 | 0xFF9EC4);
+        }
+    }
+
+    private static float pulse() {
+        return 0.75f + 0.25f * (float) Math.sin(System.currentTimeMillis() / 250.0);
+    }
+
+    /** Aufsteigende pinke Funken im Hintergrund. */
+    private void particles(GuiGraphics g) {
+        double time = System.currentTimeMillis() / 1000.0;
+        for (int i = 0; i < 60; i++) {
+            double rise = (time * (6 + i % 7 * 3) + i * 53) % (height - 16);
+            int px = 8 + (int) ((i * 97 + Math.sin(time + i) * 6 + width) % (width - 18));
+            int py = height - 8 - (int) rise;
+            int alpha = (int) (130 * Math.sin(Math.PI * rise / (height - 16)));
+            int size = i % 5 == 0 ? 2 : 1;
+            g.fill(px, py, px + size, py + size, alpha << 24 | 0xFF9EC4);
+        }
+    }
+
+    private void sound(float pitch) {
+        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, pitch));
+    }
+
     private void text(GuiGraphics g, String s, int x, int y, int maxWidth, int color) {
         g.drawString(font, font.plainSubstrByWidth(s, maxWidth), x, y, color);
     }
@@ -96,8 +130,10 @@ public class MixScreen extends Screen {
 
     private void button(GuiGraphics g, String label, int x, int y, int w, boolean active, int mx, int my, Runnable action) {
         boolean over = mx >= x && mx < x + w && my >= y && my < y + 14;
+        if (over || active) glow(g, x, y, w, 14, active ? pulse() * 0.8f : 0.6f);
         box(g, x, y, w, 14, active ? PINK : over ? 0xFF4A3244 : CARD);
-        text(g, label, x + (w - Math.min(w - 4, font.width(label))) / 2, y + 3, w - 4, active ? DARK : WHITE);
+        g.drawString(font, font.plainSubstrByWidth(label, w - 4), x + (w - Math.min(w - 4, font.width(label))) / 2, y + 3,
+                active ? DARK : WHITE, !active);
         hits.add(new Hit(x, y, w, 14, action));
     }
 
@@ -106,6 +142,8 @@ public class MixScreen extends Screen {
         hits.clear();
         int right = width - 116, areaW = right - 16;
         box(g, 4, 4, width - 8, height - 8, BG);
+        g.fillGradient(6, 6, width - 6, height / 2, 0x40FF6FAE, 0x00FF6FAE);
+        particles(g);
         Map<String, Map<String, Tex>> all = packs(category);
         text(g, category, 12, 10, areaW, WHITE);
         text(g, all.size() + " Packs dafür", 20 + font.width(category), 10, areaW, GRAY);
@@ -114,7 +152,9 @@ public class MixScreen extends Screen {
         for (String c : Packs.CATEGORIES.keySet()) {
             int w = font.width(c) + 10;
             if (x + w > right - 6) { x = 10; y += 16; }
-            button(g, c, x, y, w, c.equals(category), mx, my, () -> { category = c; scroll = 0; hovered = null; });
+            button(g, c, x, y, w, c.equals(category), mx, my, () -> {
+                category = c; scroll = 0; smooth = 0; hovered = null; opened = System.currentTimeMillis();
+            });
             x += w + 3;
         }
 
@@ -132,7 +172,9 @@ public class MixScreen extends Screen {
         }
 
         y += 62;
-        search.setY(y);
+        glow(g, 10, y - 1, areaW, 15, search.isFocused() ? 0.9f : 0.25f);
+        box(g, 10, y - 1, areaW, 15, DARK);
+        search.setY(y + 3);
         y += 20;
 
         // Raster
@@ -142,18 +184,25 @@ public class MixScreen extends Screen {
         maxScroll = Math.max(0, (list.size() + cols - 1) / cols * 72 - (bottom - y));
         scroll = Math.min(scroll, maxScroll);
         hovered = null;
-        g.enableScissor(10, y, right - 6, bottom);
+        smooth += (scroll - smooth) * 0.25f;
+        g.enableScissor(6, y - 1, right - 4, bottom);
         for (int i = 0; i < list.size(); i++) {
             String pack = list.get(i);
-            int tx = 10 + i % cols * 68, ty = y + i / cols * 72 - scroll;
+            float in = Math.max(0, Math.min(1, (System.currentTimeMillis() - opened - i * 25L) / 250f));
+            int slide = (int) ((1 - in) * (1 - in) * 30);
+            int tx = 10 + i % cols * 68, ty = y + 4 + i / cols * 72 - Math.round(smooth) + slide;
             if (ty > bottom || ty + 68 < y) continue;
             boolean over = mx >= tx && mx < tx + 64 && my >= Math.max(ty, y) && my < Math.min(ty + 68, bottom);
             boolean selected = pack.equals(mix.get(category));
             if (over) hovered = pack;
+            if (over) ty -= 2;
+            if (selected) glow(g, tx, ty, 64, 68, pulse());
+            else if (over) glow(g, tx, ty, 64, 68, 0.7f);
             box(g, tx, ty, 64, 68, selected ? PINK : over ? 0xFF5A3A50 : CARD);
             box(g, tx + 4, ty + 3, 56, 52, DARK);
             preview(g, all.get(pack), tx + 6, ty + 3, 52);
-            text(g, clean(pack), tx + 4, ty + 58, 58, selected ? DARK : WHITE);
+            g.drawString(font, font.plainSubstrByWidth(clean(pack), 58), tx + 4, ty + 58, selected ? DARK : WHITE, !selected);
+            if (selected) g.drawString(font, "✔", tx + 50, ty + 6, PINK);
             int top = Math.max(ty, y);
             hits.add(new Hit(tx, top, 64, Math.min(ty + 68, bottom) - top, () -> {
                 if (selected) mix.remove(category); else mix.put(category, pack);
@@ -173,10 +222,11 @@ public class MixScreen extends Screen {
         }
         text(g, status, right + 8, height - 64, 94, PINK);
         button(g, "Übernehmen", right, height - 46, 106, !mix.isEmpty(), mx, my, () -> {
-            try { save(); Packs.apply(mix); status = "Fertig!"; }
+            try { save(); Packs.apply(mix); status = "Fertig!";
+                minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.PLAYER_LEVELUP, 1.2f)); }
             catch (Exception ex) { status = "Fehler: " + ex.getMessage(); }
         });
-        button(g, "Zurücksetzen", right, height - 29, 52, false, mx, my, mix::clear);
+        button(g, "Reset", right, height - 29, 52, false, mx, my, mix::clear);
         button(g, "Fertig", right + 54, height - 29, 52, false, mx, my, this::onClose);
         super.render(g, mx, my, delta);
     }
@@ -277,6 +327,7 @@ public class MixScreen extends Screen {
         if (super.mouseClicked(event, doubleClick)) return true;
         for (Hit h : hits) {
             if (event.x() >= h.x() && event.x() < h.x() + h.w() && event.y() >= h.y() && event.y() < h.y() + h.h()) {
+                sound(1.0f);
                 h.action().run();
                 return true;
             }
