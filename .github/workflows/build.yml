@@ -5,7 +5,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -o sneax-essentials-droplock.zip
+        with: { fetch-depth: 0 }
+      - run: |
+          unzip -o "$(git log --pretty=format: --name-only --diff-filter=AM -- '*.zip' | grep -m1 zip)"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - uses: gradle/actions/setup-gradle@v4
@@ -13,3 +15,4 @@ jobs:
       - run: gradle build
       - uses: actions/upload-artifact@v4
         with: { name: packmixer-jar, path: build/libs/*.jar }
+        
