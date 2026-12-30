@@ -8,6 +8,8 @@ jobs:
         with: { fetch-depth: 0 }
       - run: |
           unzip -o "$(git log --pretty=format: --name-only --diff-filter=AM -- ':(glob)sneax*.zip' | grep -m1 zip)"
+                    mkdir -p src/main/resources/mitgeliefert
+          find . -maxdepth 1 -name '*.zip' ! -name 'sneax*' -exec cp {} src/main/resources/mitgeliefert/ \;
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - uses: gradle/actions/setup-gradle@v4
